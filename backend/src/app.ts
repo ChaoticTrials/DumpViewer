@@ -1033,8 +1033,10 @@ app.get('/api/dump/:id/modpack', modpackLimiter, async (req, res) => {
   //   config/<file>          → config/skyblockbuilder/<file>
   //   templates/<rest>       → config/skyblockbuilder/templates/<rest>
   //   level.dat              → saves/SkyBlock/level.dat
-  //   logs/...               → skip (not needed in a modpack)
-  function dumpPathToOverride(entryPath: string): string | null {
+  //   logs/latest.log        → logs/latest.log               (only with ?with_logs=1)
+  //   crash-report.txt       → crash-reports/crash-report.txt (only with ?with_logs=1)
+  //   anything else          → skip
+  function dumpPathToOverride(entryPath: string, includeLogsAndCrashes: boolean): string | null {
     if (entryPath === 'level.dat' || entryPath.endsWith('/level.dat')) {
       return 'overrides/saves/SkyBlock/level.dat';
     }
@@ -1047,16 +1049,29 @@ app.get('/api/dump/:id/modpack', modpackLimiter, async (req, res) => {
     if (entryPath.startsWith('templates/')) {
       return `overrides/config/skyblockbuilder/${entryPath}`;
     }
-    // Skip logs, crash reports, and anything else that doesn't belong in a modpack
+    // Only the two files a launcher needs to reproduce an issue, at the exact
+    // place Minecraft keeps them inside the game directory.
+    if (includeLogsAndCrashes) {
+      if (entryPath === 'logs/latest.log') {
+        return 'overrides/logs/latest.log';
+      }
+      if (entryPath === 'crash-report.txt' || entryPath.endsWith('/crash-report.txt')) {
+        return 'overrides/crash-reports/crash-report.txt';
+      }
+    }
+    // Skip other logs and anything else that doesn't belong in a modpack
     return null;
   }
 
   const manifestFiles = (manifest['files'] as Array<Record<string, unknown>> | undefined) ?? [];
+  // Opt-in (used by the Ephervex deep link only): the plain download omits logs.
+  const withLogsParam = req.query['with_logs'];
+  const withLogs = typeof withLogsParam === 'string' && ['1', 'true', 'yes'].includes(withLogsParam.toLowerCase());
   const overrideEntries: Array<{ outPath: string; data: Buffer }> = [];
   for (const fileEntry of manifestFiles) {
     const entryPath = fileEntry['path'] as string | undefined;
     if (!entryPath) continue;
-    const outPath = dumpPathToOverride(entryPath);
+    const outPath = dumpPathToOverride(entryPath, withLogs);
     if (!outPath) continue;
     const zipEntry = zip.getEntry(entryPath);
     if (!zipEntry) continue;

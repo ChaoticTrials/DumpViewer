@@ -3,7 +3,7 @@ import { modpackUrl, ephervexImportUrl, ephervexIssueLink } from './ephervexLink
 
 const ID = '550e8400-e29b-41d4-a716-446655440000';
 const ORIGIN = 'https://dumps.example.com';
-const PACK = `${ORIGIN}/api/dump/${ID}/modpack?platform=modrinth`;
+const PACK = `${ORIGIN}/api/dump/${ID}/modpack?platform=modrinth&with_logs=1`;
 
 describe('modpackUrl', () => {
   it('falls back to the origin when the API base is empty (production same-origin)', () => {
@@ -11,15 +11,21 @@ describe('modpackUrl', () => {
   });
 
   it('uses the API base when one is configured', () => {
-    expect(modpackUrl('https://api.example.com', ORIGIN, ID)).toBe(`https://api.example.com/api/dump/${ID}/modpack?platform=modrinth`);
+    expect(modpackUrl('https://api.example.com', ORIGIN, ID)).toBe(
+      `https://api.example.com/api/dump/${ID}/modpack?platform=modrinth&with_logs=1`,
+    );
   });
 
   it('strips trailing slashes from the API base', () => {
-    expect(modpackUrl('https://api.example.com//', ORIGIN, ID)).toBe(`https://api.example.com/api/dump/${ID}/modpack?platform=modrinth`);
+    expect(modpackUrl('https://api.example.com//', ORIGIN, ID)).toBe(
+      `https://api.example.com/api/dump/${ID}/modpack?platform=modrinth&with_logs=1`,
+    );
   });
 
   it('preserves a path prefix on the API base', () => {
-    expect(modpackUrl('https://example.com/dumps', ORIGIN, ID)).toBe(`https://example.com/dumps/api/dump/${ID}/modpack?platform=modrinth`);
+    expect(modpackUrl('https://example.com/dumps', ORIGIN, ID)).toBe(
+      `https://example.com/dumps/api/dump/${ID}/modpack?platform=modrinth&with_logs=1`,
+    );
   });
 
   it('returns null for a plaintext http base, which Ephervex refuses to download from', () => {
@@ -40,7 +46,7 @@ describe('modpackUrl', () => {
 describe('ephervexImportUrl', () => {
   it('wraps an https pack URL in the import scheme', () => {
     expect(ephervexImportUrl(PACK)).toBe(
-      `ephervex://import?url=https%3A%2F%2Fdumps.example.com%2Fapi%2Fdump%2F${ID}%2Fmodpack%3Fplatform%3Dmodrinth`,
+      `ephervex://import?url=https%3A%2F%2Fdumps.example.com%2Fapi%2Fdump%2F${ID}%2Fmodpack%3Fplatform%3Dmodrinth%26with_logs%3D1`,
     );
   });
 
@@ -57,7 +63,7 @@ describe('ephervexImportUrl', () => {
   });
 
   it('refuses a plaintext http pack URL, which Ephervex will not download', () => {
-    expect(ephervexImportUrl(`http://localhost:3001/api/dump/${ID}/modpack?platform=modrinth`)).toBeNull();
+    expect(ephervexImportUrl(`http://localhost:3001/api/dump/${ID}/modpack?platform=modrinth&with_logs=1`)).toBeNull();
   });
 
   it('refuses a pack URL carrying credentials, which Ephervex rejects', () => {
@@ -72,7 +78,7 @@ describe('ephervexImportUrl', () => {
 
   it('returns null for a malformed or relative URL', () => {
     expect(ephervexImportUrl('')).toBeNull();
-    expect(ephervexImportUrl(`/api/dump/${ID}/modpack?platform=modrinth`)).toBeNull();
+    expect(ephervexImportUrl(`/api/dump/${ID}/modpack?platform=modrinth&with_logs=1`)).toBeNull();
   });
 
   it('adds the issue link as its own parameter, encoded so it round-trips', () => {

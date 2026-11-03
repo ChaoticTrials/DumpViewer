@@ -2026,6 +2026,8 @@ describe('GET /api/dump/:id/modpack', () => {
           { path: 'templates/islands/default.nbt', data: 'NBT' },
           { path: 'templates/spreads/test.snbt', data: 'SNBT' },
           { path: 'logs/latest.log', data: 'LOG' },
+          { path: 'crash-report.txt', data: 'CRASH' },
+          { path: 'logs/old-latest.log', data: 'NOT THE LOG' },
         ],
       });
       fs.writeFileSync(path.join(TEST_DUMPS_DIR, `${FILE_MAP_ID}.zip`), buf);
@@ -2067,6 +2069,30 @@ describe('GET /api/dump/:id/modpack', () => {
       const zip = new AdmZip(buffer);
       const entries = zip.getEntries().map((e) => e.entryName);
       expect(entries.some((e) => e.includes('logs/'))).toBe(false);
+      expect(entries.some((e) => e.includes('crash-reports/'))).toBe(false);
+    });
+
+    it.each(['0', 'false', 'no', 'maybe', ''])('ignores with_logs=%s (only 1/true/yes opt in)', async (value) => {
+      const { buffer } = await getModpackBuffer(`/api/dump/${FILE_MAP_ID}/modpack?platform=modrinth&with_logs=${value}`);
+      const entries = new AdmZip(buffer).getEntries().map((e) => e.entryName);
+      expect(entries.some((e) => e.includes('logs/') || e.includes('crash-reports/'))).toBe(false);
+    });
+
+    it.each([
+      ['curseforge', '1'],
+      ['modrinth', '1'],
+      ['modrinth', 'true'],
+      ['modrinth', 'yes'],
+      ['modrinth', 'YES'],
+    ])('puts the log and crash report at their in-game paths (%s, with_logs=%s)', async (platform, value) => {
+      const { buffer } = await getModpackBuffer(`/api/dump/${FILE_MAP_ID}/modpack?platform=${platform}&with_logs=${value}`);
+      const zip = new AdmZip(buffer);
+      expect(zip.getEntry('overrides/logs/latest.log')!.getData().toString('utf-8')).toBe('LOG');
+      expect(zip.getEntry('overrides/crash-reports/crash-report.txt')!.getData().toString('utf-8')).toBe('CRASH');
+      // nothing else from logs/ leaks in, and no doubled directory
+      const entries = zip.getEntries().map((e) => e.entryName);
+      expect(entries.filter((e) => e.startsWith('overrides/logs/'))).toEqual(['overrides/logs/latest.log']);
+      expect(entries.some((e) => e.includes('logs/logs'))).toBe(false);
     });
 
     it('applies the same file mapping for the modrinth platform', async () => {

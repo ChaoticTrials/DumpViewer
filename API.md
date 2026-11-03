@@ -178,7 +178,9 @@ Returns `404` if no dump with that id exists, `400` if the id is not a valid UUI
 
 Build an installable modpack from a stored dump. **Always public — no auth required.**
 
-- **Query:** `platform` — `curseforge` or `modrinth`. Required.
+- **Query:**
+  - `platform` — `curseforge` or `modrinth`. Required.
+  - `with_logs` — `1`, `true` or `yes` (case-insensitive) to also include the dump's log and crash report (see below). Any other value, or omitting it, leaves them out. Only the [Ephervex deep link](#opening-a-dump-in-a-launcher) sets it.
 
 ```
 GET /api/dump/550e8400-e29b-41d4-a716-446655440000/modpack?platform=modrinth
@@ -202,8 +204,15 @@ Both formats carry the same overrides, remapped from the dump layout:
 | `level.dat`              | `overrides/saves/SkyBlock/level.dat`                             |
 | `world_gen_settings.dat` | `overrides/saves/SkyBlock/data/minecraft/world_gen_settings.dat` |
 
-Logs, crash reports, and anything else are skipped, as are entries whose declared
-uncompressed size exceeds 64 MB.
+With `with_logs` enabled, two more overrides are added at the paths Minecraft itself uses:
+
+| Dump path          | Override path                              |
+| ------------------ | ------------------------------------------ |
+| `logs/latest.log`  | `overrides/logs/latest.log`                |
+| `crash-report.txt` | `overrides/crash-reports/crash-report.txt` |
+
+Other logs and anything else are skipped, as are entries whose declared uncompressed size
+exceeds 64 MB.
 
 Returns `400` if the id is not a valid UUID v4 or `platform` is missing/unknown, `404` if no
 dump with that id exists, `422` if the stored zip has no `manifest.json`.
@@ -237,6 +246,10 @@ ephervex://import?url=https%3A%2F%2Fdumps.example.com%2Fapi%2Fdump%2F550e8400-e2
   page (`https://dumps.example.com/<id>`). It follows Ephervex's issue-link rules —
   `http`/`https`, no whitespace or credentials, at most 2048 bytes — and a stored link that
   breaks them falls back to the dump page.
+
+The pack URL carries `with_logs=1`, so the imported instance also contains the dump's
+`logs/latest.log` and crash report where the game expects them. The plain `.mrpack` /
+CurseForge downloads leave them out.
 
 Nothing about the scheme is DumpViewer-specific: the launcher downloads whatever pack the
 URL serves. Only the Modrinth format is offered: a `.mrpack` index carries direct download

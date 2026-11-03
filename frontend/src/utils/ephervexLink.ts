@@ -30,10 +30,14 @@ function hasCredentials(url: URL): boolean {
   return url.username !== '' || url.password !== '';
 }
 
-/** Absolute https URL of the Modrinth pack endpoint, or `null` if the base cannot serve one. */
+/**
+ * Absolute https URL of the Modrinth pack endpoint, or `null` if the base cannot serve one.
+ * Asks for `with_logs=1` so the pack also carries the dump's log and crash report — only the
+ * Ephervex link does this.
+ */
 export function modpackUrl(apiBase: string, origin: string, id: string): string | null {
   const base = (apiBase || origin).replace(/\/+$/, '');
-  const resolved = parseAbsolute(`${base}/api/dump/${encodeURIComponent(id)}/modpack?platform=modrinth`);
+  const resolved = parseAbsolute(`${base}/api/dump/${encodeURIComponent(id)}/modpack?platform=modrinth&with_logs=1`);
   if (!resolved || resolved.protocol !== 'https:' || hasCredentials(resolved)) return null;
   return resolved.href;
 }
