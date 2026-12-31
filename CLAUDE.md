@@ -40,6 +40,8 @@ cd backend && npx vitest run src/app.test.ts
 cd frontend && npx vitest run src/some.test.ts
 ```
 
+`backend/src/modpack-fetch.test.ts` is the guard for dependency bumps: it sends the real built-in `fetch` to a local HTTP/2 server with compressed bodies, so never mock `undici` or the transport there (it needs `openssl` on the PATH for its throwaway certificate). Importing the npm `undici` package replaces the dispatcher behind Node's built-in `fetch`; undici 8.11.0 broke it that way (all HTTP/2 response headers lost, so modpack exports silently had no mods) while every test with a mocked `fetch` stayed green.
+
 Frontend vitest runs with `environment: 'node'` (no jsdom), and several modules (e.g. `useHighlighterTheme`) touch `document` at import time — so components cannot be imported in tests. To make component logic testable, extract the pure part into `frontend/src/utils/` and test that (see `utils/configDiff.ts`, extracted from `ConfigViewer`).
 
 ### Formatting

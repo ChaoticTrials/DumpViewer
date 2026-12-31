@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest';
 import type { Express } from 'express';
 
 // app.ts fetches imports through undici (for the DNS-pinning dispatcher).
@@ -1833,44 +1833,6 @@ describe('GET /api/dump/:id/modpack', () => {
       expect(files[0].fileID).toBe(12345);
       expect(files[0].required).toBe(true);
     });
-
-    it('silently skips a mod when the CurseForge API returns no matching file', async () => {
-      const id = '12340000-0000-4000-8000-cf0000000004';
-      fs.writeFileSync(
-        path.join(TEST_DUMPS_DIR, `${id}.zip`),
-        buildModpackTestDump({ manifestId: id, versions: { skyblockbuilder: '9.9.9' } }),
-      );
-
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => [{ project: 446691, file: 1, name: 'skyblockbuilder-2.3.0.jar', versions: ['1.21.1'] }],
-        }),
-      );
-
-      const { status, buffer } = await getModpackBuffer(`/api/dump/${id}/modpack?platform=curseforge`);
-      expect(status).toBe(200);
-      const zip = new AdmZip(buffer);
-      const parsed = JSON.parse(zip.getEntry('manifest.json')!.getData().toString('utf-8')) as Record<string, unknown>;
-      expect(parsed['files']).toHaveLength(0);
-    });
-
-    it('silently skips a mod when the CurseForge API call fails', async () => {
-      const id = '12340000-0000-4000-8000-cf0000000005';
-      fs.writeFileSync(
-        path.join(TEST_DUMPS_DIR, `${id}.zip`),
-        buildModpackTestDump({ manifestId: id, versions: { skyblockbuilder: '2.3.0' } }),
-      );
-
-      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network error')));
-
-      const { status, buffer } = await getModpackBuffer(`/api/dump/${id}/modpack?platform=curseforge`);
-      expect(status).toBe(200);
-      const zip = new AdmZip(buffer);
-      const parsed = JSON.parse(zip.getEntry('manifest.json')!.getData().toString('utf-8')) as Record<string, unknown>;
-      expect(parsed['files']).toHaveLength(0);
-    });
   });
 
   // --- Modrinth output structure ---
@@ -1964,48 +1926,85 @@ describe('GET /api/dump/:id/modpack', () => {
       expect(files[0]['fileSize']).toBe(123456);
       expect((files[0]['downloads'] as string[])[0]).toBe('https://cdn.modrinth.com/data/abc/skyblockbuilder-2.3.0.jar');
     });
+  });
 
-    it('silently skips a mod when the Modrinth API returns no matching version', async () => {
-      const id = '12340000-0000-4000-8000-dd0000000004';
+  // --- Failed lookups ---
+
+  describe.each(['curseforge', 'modrinth'])('failed mod lookups (platform=%s)', (platform) => {
+    // Answers every request with a release matching skyblockbuilder 2.3.0, in
+    // the shape of whichever platform is asked
+    const found = {
+      ok: true,
+      status: 200,
+      json: async () => [
+        {
+          project: 446691,
+          file: 12345,
+          name: 'skyblockbuilder-2.3.0.jar',
+          versions: ['1.21.1'],
+          version_number: '2.3.0',
+          files: [{ url: 'https://example.com/f.jar', filename: 'f.jar', primary: true, hashes: { sha1: 'a', sha512: 'b' }, size: 1 }],
+        },
+      ],
+    };
+
+    const failures: Array<[string, () => Promise<unknown>]> = [
+      ['the request fails', async () => Promise.reject(new Error('network error'))],
+      ['the API answers with an error status', async () => ({ ok: false, status: 503, json: async () => ({}) })],
+      [
+        'the response is not JSON',
+        async () => ({
+          ok: true,
+          status: 200,
+          json: async () => {
+            throw new SyntaxError('Unexpected token');
+          },
+        }),
+      ],
+      ['no release matches the version', async () => ({ ok: true, status: 200, json: async () => [] })],
+    ];
+
+    async function requestPack(versions: Record<string, string>) {
+      const id = '12340000-0000-4000-8000-fa0000000001';
       fs.writeFileSync(
         path.join(TEST_DUMPS_DIR, `${id}.zip`),
-        buildModpackTestDump({ manifestId: id, versions: { skyblockbuilder: '9.9.9', forge: '47.3.0' } }),
+        buildModpackTestDump({ manifestId: id, versions: { neoforge: '21.1.0', ...versions } }),
       );
+      return request(app).get(`/api/dump/${id}/modpack?platform=${platform}`);
+    }
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => [
-            {
-              version_number: '2.3.0',
-              files: [{ url: 'https://example.com/f.jar', filename: 'f.jar', primary: true, hashes: { sha1: 'a', sha512: 'b' }, size: 1 }],
-            },
-          ],
-        }),
-      );
+    let errorLog: ReturnType<typeof vi.spyOn>;
 
-      const { status, buffer } = await getModpackBuffer(`/api/dump/${id}/modpack?platform=modrinth`);
-      expect(status).toBe(200);
-      const zip = new AdmZip(buffer);
-      const parsed = JSON.parse(zip.getEntry('modrinth.index.json')!.getData().toString('utf-8')) as Record<string, unknown>;
-      expect(parsed['files']).toHaveLength(0);
+    beforeEach(() => {
+      errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
     });
 
-    it('silently skips a mod when the Modrinth API call fails', async () => {
-      const id = '12340000-0000-4000-8000-dd0000000005';
-      fs.writeFileSync(
-        path.join(TEST_DUMPS_DIR, `${id}.zip`),
-        buildModpackTestDump({ manifestId: id, versions: { skyblockbuilder: '2.3.0', forge: '47.3.0' } }),
+    afterEach(() => {
+      errorLog.mockRestore();
+    });
+
+    it.each(failures)('returns 502 naming the mod and logs it when %s', async (_case, respond) => {
+      vi.stubGlobal('fetch', vi.fn(respond));
+
+      const res = await requestPack({ skyblockbuilder: '2.3.0' });
+
+      expect(res.status).toBe(502);
+      expect(res.body.error).toContain('skyblockbuilder');
+      expect(errorLog.mock.calls.flat().join(' ')).toContain('skyblockbuilder');
+    });
+
+    it('returns 502 naming only the missing mod when another one was found', async () => {
+      // 412525 / qEH6GYul are LibX on CurseForge / Modrinth
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string) => (/412525|qEH6GYul/.test(url) ? { ok: false, status: 503 } : found)),
       );
 
-      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network error')));
+      const res = await requestPack({ skyblockbuilder: '2.3.0', libx: '2.3.0' });
 
-      const { status, buffer } = await getModpackBuffer(`/api/dump/${id}/modpack?platform=modrinth`);
-      expect(status).toBe(200);
-      const zip = new AdmZip(buffer);
-      const parsed = JSON.parse(zip.getEntry('modrinth.index.json')!.getData().toString('utf-8')) as Record<string, unknown>;
-      expect(parsed['files']).toHaveLength(0);
+      expect(res.status).toBe(502);
+      expect(res.body.error).toContain('libx');
+      expect(res.body.error).not.toContain('skyblockbuilder');
     });
   });
 

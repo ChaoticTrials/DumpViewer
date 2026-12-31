@@ -192,8 +192,11 @@ GET /api/dump/550e8400-e29b-41d4-a716-446655440000/modpack?platform=modrinth
 | `modrinth`   | `application/x-modrinth-modpack+zip`, `SkyBlock.mrpack` | `modrinth.index.json` |
 
 Mod entries are resolved live against `curse.moddingx.org` and `api.modrinth.com` from the
-dump's `versions` object and the server's `platform-ids.json`. A mod that cannot be resolved
-is silently dropped, so a partially resolved pack is still returned with `200`.
+dump's `versions` object and the server's `platform-ids.json`. Every mod of the dump that is
+listed there for the requested platform has to resolve: if a lookup fails (the platform API is
+unreachable, answers with an error or has no file for that version), no pack is built and the
+request fails with `502`, naming the mods in `error`. Mods without an entry in
+`platform-ids.json` are not part of the pack.
 
 Both formats carry the same overrides, remapped from the dump layout:
 
@@ -215,7 +218,8 @@ Other logs and anything else are skipped, as are entries whose declared uncompre
 exceeds 64 MB.
 
 Returns `400` if the id is not a valid UUID v4 or `platform` is missing/unknown, `404` if no
-dump with that id exists, `422` if the stored zip has no `manifest.json`.
+dump with that id exists, `422` if the stored zip has no `manifest.json`, `502` if a mod could
+not be resolved.
 
 This URL is also what the launcher deep link carries — see
 [Opening a dump in a launcher](#opening-a-dump-in-a-launcher).

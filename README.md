@@ -71,7 +71,7 @@ The dropdown offers three things:
 - **Modrinth** — downloads `SkyBlock.mrpack` with a `modrinth.index.json`
 - **Open in Ephervex** — hands the Modrinth pack straight to the Ephervex launcher instead of downloading it
 
-Either pack contains the dump's configs under `config/skyblockbuilder/` and its world data under `saves/SkyBlock/`, plus every mod the dump's `versions` object names that could be resolved on that platform. A mod that cannot be resolved is left out rather than failing the export. Logs are not part of a downloaded pack; **Open in Ephervex** additionally includes the dump's `logs/latest.log` and its crash report, placed at `logs/latest.log` and `crash-reports/crash-report.txt` where the game keeps them.
+Either pack contains the dump's configs under `config/skyblockbuilder/` and its world data under `saves/SkyBlock/`, plus every supported mod the dump's `versions` object names. If one of them cannot be resolved on that platform, the export fails instead of producing a pack without it, and the server log says why. Logs are not part of a downloaded pack; **Open in Ephervex** additionally includes the dump's `logs/latest.log` and its crash report, placed at `logs/latest.log` and `crash-reports/crash-report.txt` where the game keeps them.
 
 **Open in Ephervex** navigates to a custom URL scheme:
 

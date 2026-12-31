@@ -9,7 +9,6 @@ import crypto from 'node:crypto';
 import dns from 'node:dns';
 import { fileURLToPath } from 'node:url';
 import { Agent, fetch as undiciFetch } from 'undici';
-import type { CfModEntry, MrModEntry } from './platform-api.js';
 import { lookupCurseForgeFile, lookupModrinthVersion } from './platform-api.js';
 
 // Resolve platform-ids.json from same directory as this file (works in both tsx dev and compiled dist/)
@@ -970,6 +969,37 @@ app.get('/api/dumps', generalLimiter, authFailureLimiter, requireUploadToken, (_
   res.json({ dumps });
 });
 
+// Helper: wait for the mod lookups of a modpack export. A pack without one of
+// its mods is broken, so if any lookup fails this logs the reasons, answers 502
+// and returns null. Also returns null if the client has already gone away.
+async function collectMods<T>(
+  lookups: Array<{ key: string; entry: Promise<T> }>,
+  platform: string,
+  res: express.Response,
+  signal: AbortSignal,
+): Promise<T[] | null> {
+  const results = await Promise.allSettled(lookups.map((l) => l.entry));
+  if (signal.aborted) return null;
+
+  const mods: T[] = [];
+  const failed: string[] = [];
+  results.forEach((result, i) => {
+    if (result.status === 'fulfilled') {
+      mods.push(result.value);
+      return;
+    }
+    const { key } = lookups[i]!;
+    failed.push(key);
+    console.error(`Modpack export: ${platform} lookup of ${key} failed:`, result.reason);
+  });
+
+  if (failed.length > 0) {
+    res.status(502).json({ error: `Failed to resolve mods on ${platform}: ${failed.join(', ')}` });
+    return null;
+  }
+  return mods;
+}
+
 // GET /api/dump/:id/modpack?platform=curseforge|modrinth
 app.get('/api/dump/:id/modpack', modpackLimiter, async (req, res) => {
   const id = req.params['id'] as string;
@@ -1086,15 +1116,16 @@ app.get('/api/dump/:id/modpack', modpackLimiter, async (req, res) => {
 
   if (platform === 'curseforge') {
     // Fan out CurseForge file lookups
-    const lookups = Object.entries(modpackIds).map(async ([key, ids]) => {
+    const lookups = Object.entries(modpackIds).flatMap(([key, ids]) => {
       const cfId = ids.curseforge;
       const modVersion = versions[key] as string | undefined;
-      if (cfId === null || !modVersion) return null;
-      return lookupCurseForgeFile(cfId, mcVersion, modVersion, AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]));
+      if (cfId === null || !modVersion) return [];
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
+      return [{ key, entry: lookupCurseForgeFile(cfId, mcVersion, modVersion, signal) }];
     });
 
-    const results = await Promise.allSettled(lookups);
-    const files = results.map((r) => (r.status === 'fulfilled' ? r.value : null)).filter((v): v is CfModEntry => v !== null);
+    const files = await collectMods(lookups, platform, res, controller.signal);
+    if (!files) return;
 
     const modLoaders =
       loaderName && loaderVersion
@@ -1128,21 +1159,16 @@ app.get('/api/dump/:id/modpack', modpackLimiter, async (req, res) => {
     res.send(outZip.toBuffer());
   } else {
     // Modrinth
-    const lookups = Object.entries(modpackIds).map(async ([key, ids]) => {
+    const lookups = Object.entries(modpackIds).flatMap(([key, ids]) => {
       const mrId = ids.modrinth;
       const modVersion = versions[key] as string | undefined;
-      if (mrId === null || !modVersion) return null;
-      return lookupModrinthVersion(
-        mrId,
-        mcVersion,
-        modVersion,
-        loaderName,
-        AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
-      );
+      if (mrId === null || !modVersion) return [];
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
+      return [{ key, entry: lookupModrinthVersion(mrId, mcVersion, modVersion, loaderName, signal) }];
     });
 
-    const results = await Promise.allSettled(lookups);
-    const files = results.map((r) => (r.status === 'fulfilled' ? r.value : null)).filter((v): v is MrModEntry => v !== null);
+    const files = await collectMods(lookups, platform, res, controller.signal);
+    if (!files) return;
 
     const dependencies: Record<string, string> = { minecraft: mcVersion };
     if (loaderName && loaderVersion) dependencies[loaderName] = loaderVersion;
